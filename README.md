@@ -12,12 +12,19 @@ tahlil qilish uchun bazaga yoziladi.
 - `/sozlash dinner 12:00` — "kechqurunga nima tayyorlaymiz" turidagi so'rovnoma
 - `/holat` — joriy sozlamalarni ko'rish
 - `/toxtat` — kunlik so'rovnomalarni to'xtatish
-- `/taklif <taom nomi>` — yangi taom qo'shish, masalan `/taklif lag'mon`
+- `/taklif <taom nomi>` — yangi taom qo'shish, masalan `/taklif lag'mon`. Bu
+  taom **keyingi so'rovnomada albatta variant sifatida chiqadi** (navbatni
+  kutmaydi) va darhol 1 ballik boshlang'ich reyting oladi.
 - `/royxat` — hozirgi taomlar ro'yxati
 - `/chatid` — shu guruhning chat id'si (ixtiyoriy, debug uchun)
+- `/kirish` — (botga shaxsiy xabarda) admin panelga kirish uchun 15 daqiqalik
+  bir martalik kod oladi
 
 Vaqt eng yaqin 15 daqiqaga yaxlitlanadi. Oxirgi 3 kunda g'olib bo'lgan taom
-keyingi pollarda takrorlanmaydi.
+keyingi pollarda takrorlanmaydi. Poll'ning oxirgi varianti doim
+**"➕ Boshqa (yozing /taklif orqali)"** bo'ladi — Telegram poll'lari erkin matn
+qabul qila olmaydi, shuning uchun buni tanlagan odamga bot avtomatik
+`/taklif` orqali taom qo'shishni taklif qiladi.
 
 ## Arxitektura
 
@@ -34,6 +41,23 @@ keyingi pollarda takrorlanmaydi.
   integratsiya) bilan ishlatish mumkin. Hajm kattalashsa, bu logni to'liq
   SQL bazaga (masalan Postgres) ko'chirish tavsiya etiladi — Redis bu yerda
   faqat operatsion holat va oddiy log uchun ishlatilmoqda.
+
+## Admin panel (`/admin`)
+
+Har bir guruhni sozlagan odam (kim `/sozlash` buyrug'ini yuborgan bo'lsa) shu
+guruhni veb orqali boshqarishi mumkin:
+
+1. Botga (Telegram'da, guruhda emas — **shaxsiy chatda**) `/kirish` deb yozing
+   → bot 15 daqiqalik bir martalik kod beradi.
+2. `https://<vercel-domeningiz>/admin` sahifasini oching, kodni kiriting.
+3. Kirgach — sozlagan barcha guruhlaringiz ro'yxati, har birining sozlamalari
+   (turi/vaqti), taomlar ro'yxati (qo'shish/o'chirish — standart taomlarni
+   ham "o'chirish" mumkin, ular butunlay o'chmaydi, faqat shu guruh uchun
+   yashiriladi), va so'nggi natijalar tarixi/reytingi ko'rinadi.
+
+Sessiya cookie 7 kun amal qiladi (kirish kodi esa faqat 15 daqiqa va bir marta
+ishlatiladi). Buning uchun `ADMIN_SESSION_SECRET` environment variable kerak
+(quyida).
 
 ## Muhim: Vercel Cron va tashqi scheduler
 
@@ -70,6 +94,7 @@ Vercel **Settings → Environment Variables** bo'limiga qo'shing:
 - `BOT_TOKEN`
 - `CRON_SECRET` — uzun tasodifiy satr
 - `WEBHOOK_SECRET` — yana bir uzun tasodifiy satr
+- `ADMIN_SESSION_SECRET` — admin panel sessiyalarini imzolash uchun uzun tasodifiy satr
 
 Qo'shgandan so'ng **Redeploy** qiling.
 
@@ -97,13 +122,24 @@ api/
   cron/
     tick.js           — barcha ro'yxatdan o'tgan chatlarni tekshiradi:
                          poll yuborish / yopish
+  admin/
+    login.js, logout.js, me.js
+    chats/[chatId]/foods.js       — taomlar CRUD
+    chats/[chatId]/settings.js    — turi/vaqti, to'xtatish
+    chats/[chatId]/analytics.js   — tarix va reyting
 lib/
   telegram.js         — Telegram Bot API bilan ishlash
-  store.js            — Upstash Redis: taomlar, tarix, ochiq poll, analitika logi
+  store.js            — Upstash Redis: taomlar, tarix, ochiq poll, analitika logi, reyting
   chats.js            — guruhlarni ro'yxatdan o'tkazish/sozlash
   foods.js            — standart taomlar ro'yxati va savollar (lunch/dinner)
   poll.js             — poll variantlarini tanlash va g'olibni aniqlash
   send-poll.js        — poll yuborish logikasi
   close-poll.js       — poll yopish, e'lon qilish va logga yozish
   cron-auth.js        — /api/cron/tick uchun Bearer token tekshiruvi
+  otp.js              — admin panel uchun bir martalik kod
+  session.js          — admin panel sessiya cookie'lari
+  managers.js         — qaysi foydalanuvchi qaysi guruhni boshqara oladi
+  admin-auth.js        — admin API route'lari uchun autentifikatsiya helperi
+public/
+  admin/              — admin panel (statik HTML/CSS/JS, framework yo'q)
 ```

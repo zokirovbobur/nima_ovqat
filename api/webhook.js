@@ -1,7 +1,9 @@
 import { sendMessage } from "../lib/telegram.js";
 import { registerChat, getChat, unregisterChat, parseHHMM, formatMinuteOfDay } from "../lib/chats.js";
-import { addFood, getFoods } from "../lib/store.js";
+import { addFood, getFoods, pushPending, incrScore, getOpenPoll, getChatIdByPollId } from "../lib/store.js";
 import { DEFAULT_FOODS } from "../lib/foods.js";
+import { addManager } from "../lib/managers.js";
+import { generateOtp } from "../lib/otp.js";
 
 const HELP_TEXT = `Salom! Men *Nima ovqat* botiman 🍲 — istalgan guruhga qo'shib ishlatishingiz mumkin.
 
@@ -15,8 +17,100 @@ Boshqa buyruqlar:
 /taklif <taom nomi> — yangi taom taklif qilish (masalan: /taklif lag'mon)
 /royxat — hozirgi taomlar ro'yxatini ko'rish
 /chatid — shu guruhning chat id raqami
+/kirish — (shaxsiy chatda) admin panelga kirish uchun bir martalik kod olish
 
 Vaqt eng yaqin 15 daqiqaga yaxlitlanadi. So'rovnoma yuborilgach ~30 daqiqadan so'ng avtomatik yopiladi va g'olib taom e'lon qilinadi.`;
+
+async function handleCommand(message) {
+  const chatId = message.chat.id;
+  const chatTitle = message.chat.title || message.chat.username || "shaxsiy chat";
+  const text = message.text.trim();
+
+  if (text === "/start" || text === "/help") {
+    await sendMessage(chatId, HELP_TEXT, { parse_mode: "Markdown" });
+  } else if (text === "/kirish") {
+    if (message.chat.type !== "private") {
+      await sendMessage(chatId, "Bu buyruq faqat botga shaxsiy xabarda ishlaydi. Botga DM yozing: /kirish");
+      return;
+    }
+    const code = await generateOtp(message.from.id, {
+      firstName: message.from.first_name,
+      username: message.from.username,
+    });
+    await sendMessage(
+      chatId,
+      `Admin panelga kirish kodi: \`${code}\`\n\nBu kod 15 daqiqa amal qiladi.`,
+      { parse_mode: "Markdown" }
+    );
+  } else if (text === "/chatid") {
+    await sendMessage(chatId, `Bu guruhning chat id: \`${chatId}\``, { parse_mode: "Markdown" });
+  } else if (text.startsWith("/sozlash")) {
+    const parts = text.split(/\s+/).slice(1);
+    const type = parts[0];
+    const timeStr = parts[1];
+    if (!["lunch", "dinner"].includes(type) || !timeStr) {
+      await sendMessage(chatId, "To'g'ri format: /sozlash lunch 11:00 yoki /sozlash dinner 12:00");
+    } else {
+      const minuteOfDay = parseHHMM(timeStr);
+      if (minuteOfDay === null) {
+        await sendMessage(chatId, "Vaqt formati noto'g'ri. Masalan: 11:00");
+      } else {
+        const chat = await registerChat(chatId, chatTitle, type, minuteOfDay);
+        await addManager(chatId, message.from);
+        await sendMessage(
+          chatId,
+          `✅ Sozlandi! Turi: ${type === "lunch" ? "tushlik" : "kechki ovqat"}, vaqti: ${formatMinuteOfDay(chat.time)} (Toshkent).`
+        );
+      }
+    }
+  } else if (text === "/holat") {
+    const chat = await getChat(chatId);
+    if (!chat) {
+      await sendMessage(chatId, "Bu guruh hali sozlanmagan. /sozlash lunch 11:00 kabi buyruq bilan sozlang.");
+    } else {
+      await sendMessage(
+        chatId,
+        `Joriy sozlama:\nTuri: ${chat.type === "lunch" ? "tushlik" : "kechki ovqat"}\nVaqti: ${formatMinuteOfDay(chat.time)} (Toshkent)\nPoll yopilishi: ${chat.closeAfterMinutes} daqiqadan so'ng`
+      );
+    }
+  } else if (text === "/toxtat") {
+    await unregisterChat(chatId);
+    await sendMessage(chatId, "Kunlik so'rovnomalar to'xtatildi. Qayta yoqish uchun /sozlash buyrug'ini yuboring.");
+  } else if (text.startsWith("/taklif")) {
+    const food = text.replace("/taklif", "").trim();
+    if (!food) {
+      await sendMessage(chatId, "Taom nomini yozing, masalan: /taklif lag'mon");
+    } else {
+      await addFood(chatId, food);
+      await pushPending(chatId, food);
+      await incrScore(chatId, food, 1);
+      await sendMessage(chatId, `✅ "${food}" ro'yxatga qo'shildi va keyingi so'rovnomada albatta ko'rinadi.`);
+    }
+  } else if (text === "/royxat") {
+    const chat = await getChat(chatId);
+    const defaults = DEFAULT_FOODS[chat?.type] || DEFAULT_FOODS.lunch;
+    const foods = await getFoods(chatId, defaults);
+    await sendMessage(chatId, `Taomlar ro'yxati:\n${foods.map((f) => `• ${f}`).join("\n")}`);
+  }
+}
+
+async function handlePollAnswer(pollAnswer) {
+  const chatId = await getChatIdByPollId(pollAnswer.poll_id);
+  if (!chatId) return;
+
+  const open = await getOpenPoll(chatId);
+  if (!open) return;
+
+  const otherIndex = open.options.length; // OTHER_OPTION is always appended last
+  if (!pollAnswer.option_ids.includes(otherIndex)) return;
+
+  const voter = pollAnswer.user;
+  const mention = voter?.username ? `@${voter.username}` : voter?.first_name || "Foydalanuvchi";
+  await sendMessage(
+    chatId,
+    `${mention}, taom taklif qilmoqchimisiz? "/taklif <taom nomi>" deb yozing — u keyingi so'rovnomada albatta ko'rinadi.`
+  );
+}
 
 export default async function handler(req, res) {
   if (req.method !== "POST") {
@@ -33,68 +127,12 @@ export default async function handler(req, res) {
   }
 
   const update = req.body;
-  const message = update.message;
-  if (!message || !message.text) {
-    res.status(200).json({ ok: true });
-    return;
-  }
-
-  const chatId = message.chat.id;
-  const chatTitle = message.chat.title || message.chat.username || "shaxsiy chat";
-  const text = message.text.trim();
 
   try {
-    if (text === "/start" || text === "/help") {
-      await sendMessage(chatId, HELP_TEXT, { parse_mode: "Markdown" });
-    } else if (text === "/chatid") {
-      await sendMessage(chatId, `Bu guruhning chat id: \`${chatId}\``, { parse_mode: "Markdown" });
-    } else if (text.startsWith("/sozlash")) {
-      const parts = text.split(/\s+/).slice(1);
-      const type = parts[0];
-      const timeStr = parts[1];
-      if (!["lunch", "dinner"].includes(type) || !timeStr) {
-        await sendMessage(
-          chatId,
-          "To'g'ri format: /sozlash lunch 11:00 yoki /sozlash dinner 12:00"
-        );
-      } else {
-        const minuteOfDay = parseHHMM(timeStr);
-        if (minuteOfDay === null) {
-          await sendMessage(chatId, "Vaqt formati noto'g'ri. Masalan: 11:00");
-        } else {
-          const chat = await registerChat(chatId, chatTitle, type, minuteOfDay);
-          await sendMessage(
-            chatId,
-            `✅ Sozlandi! Turi: ${type === "lunch" ? "tushlik" : "kechki ovqat"}, vaqti: ${formatMinuteOfDay(chat.time)} (Toshkent).`
-          );
-        }
-      }
-    } else if (text === "/holat") {
-      const chat = await getChat(chatId);
-      if (!chat) {
-        await sendMessage(chatId, "Bu guruh hali sozlanmagan. /sozlash lunch 11:00 kabi buyruq bilan sozlang.");
-      } else {
-        await sendMessage(
-          chatId,
-          `Joriy sozlama:\nTuri: ${chat.type === "lunch" ? "tushlik" : "kechki ovqat"}\nVaqti: ${formatMinuteOfDay(chat.time)} (Toshkent)\nPoll yopilishi: ${chat.closeAfterMinutes} daqiqadan so'ng`
-        );
-      }
-    } else if (text === "/toxtat") {
-      await unregisterChat(chatId);
-      await sendMessage(chatId, "Kunlik so'rovnomalar to'xtatildi. Qayta yoqish uchun /sozlash buyrug'ini yuboring.");
-    } else if (text.startsWith("/taklif")) {
-      const food = text.replace("/taklif", "").trim();
-      if (!food) {
-        await sendMessage(chatId, "Taom nomini yozing, masalan: /taklif lag'mon");
-      } else {
-        await addFood(chatId, food);
-        await sendMessage(chatId, `✅ "${food}" ro'yxatga qo'shildi.`);
-      }
-    } else if (text === "/royxat") {
-      const chat = await getChat(chatId);
-      const defaults = DEFAULT_FOODS[chat?.type] || DEFAULT_FOODS.lunch;
-      const foods = await getFoods(chatId, defaults);
-      await sendMessage(chatId, `Taomlar ro'yxati:\n${foods.map((f) => `• ${f}`).join("\n")}`);
+    if (update.message?.text) {
+      await handleCommand(update.message);
+    } else if (update.poll_answer) {
+      await handlePollAnswer(update.poll_answer);
     }
   } catch (err) {
     console.error(err);
