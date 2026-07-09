@@ -7,7 +7,10 @@ async function api(path, opts = {}) {
     ...opts,
   });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `http_${res.status}`);
+  if (!res.ok) {
+    const message = data.debug ? `${data.error} ${JSON.stringify(data.debug)}` : data.error || `http_${res.status}`;
+    throw new Error(message);
+  }
   return data;
 }
 
