@@ -141,6 +141,11 @@ function renderChatDetailBody(chatId, settingsData, foodsData, analyticsData) {
   `);
   app.appendChild(settingsCard);
 
+  settingsCard.querySelector("#typeSelect").addEventListener("change", (e) => {
+    if (chat.question) return; // don't clobber an explicitly customized question
+    settingsCard.querySelector("#questionInput").value = DEFAULT_QUESTIONS[e.target.value] || "";
+  });
+
   settingsCard.querySelector("#saveSettings").addEventListener("click", async () => {
     const type = settingsCard.querySelector("#typeSelect").value;
     const time = settingsCard.querySelector("#timeInput").value;
@@ -172,19 +177,29 @@ function renderChatDetailBody(chatId, settingsData, foodsData, analyticsData) {
     .forEach((f) => {
       const row = el(`
         <div class="food-item ${f.excluded ? "excluded" : ""}">
-          <div>${f.food} <span class="badge">${f.source === "default" ? "standart" : "taklif"}</span></div>
+          <div class="food-name">${f.food} <span class="badge">${f.source === "default" ? "standart" : "taklif"}</span></div>
           <div class="row">
             <span class="muted">${f.score} ovoz</span>
-            <button class="secondary" data-food="${f.food}">${f.excluded ? "Qaytarish" : "O'chirish"}</button>
+            <button class="secondary" data-action="edit">Tahrirlash</button>
+            <button class="secondary" data-action="toggle">${f.excluded ? "Qaytarish" : "O'chirish"}</button>
           </div>
         </div>
       `);
-      row.querySelector("button").addEventListener("click", async () => {
+      row.querySelector('[data-action="toggle"]').addEventListener("click", async () => {
         if (f.excluded) {
           await api(`/chats/${chatId}/foods`, { method: "POST", body: JSON.stringify({ food: f.food }) });
         } else {
           await api(`/chats/${chatId}/foods?food=${encodeURIComponent(f.food)}`, { method: "DELETE" });
         }
+        renderChatDetail(chatId);
+      });
+      row.querySelector('[data-action="edit"]').addEventListener("click", async () => {
+        const newName = prompt("Yangi nom:", f.food);
+        if (!newName || !newName.trim() || newName.trim() === f.food) return;
+        await api(`/chats/${chatId}/foods`, {
+          method: "PATCH",
+          body: JSON.stringify({ oldFood: f.food, newFood: newName.trim() }),
+        });
         renderChatDetail(chatId);
       });
       foodList.appendChild(row);

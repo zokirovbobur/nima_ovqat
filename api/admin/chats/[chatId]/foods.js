@@ -1,7 +1,7 @@
 import { requireManager } from "../../../../lib/admin-auth.js";
 import { getChat } from "../../../../lib/chats.js";
 import { DEFAULT_FOODS } from "../../../../lib/foods.js";
-import { addFood, removeFood, getScores, getRawFoodSets } from "../../../../lib/store.js";
+import { addFood, removeFood, renameFood, getScores, getRawFoodSets } from "../../../../lib/store.js";
 
 export default async function handler(req, res) {
   const { chatId } = req.query;
@@ -41,6 +41,18 @@ export default async function handler(req, res) {
       return;
     }
     await addFood(chatId, food.trim());
+    res.status(200).json({ ok: true });
+    return;
+  }
+
+  if (req.method === "PATCH") {
+    const { oldFood, newFood } = req.body || {};
+    if (!oldFood || !newFood || !newFood.trim()) {
+      res.status(400).json({ error: "old_and_new_food_required" });
+      return;
+    }
+    const defaults = DEFAULT_FOODS[chat.type] || DEFAULT_FOODS.lunch;
+    await renameFood(chatId, oldFood, newFood.trim(), defaults.includes(oldFood));
     res.status(200).json({ ok: true });
     return;
   }
