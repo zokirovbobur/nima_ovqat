@@ -1,72 +1,79 @@
 # Nima ovqat 🍲
 
-Ishxona guruhida "bugun tushlikka nima yeymiz" va oilaviy guruhda "kechqurunga nima
-tayyorlaymiz" degan savollarga har kuni avtomatik so'rovnoma (poll) o'tkazadigan
-Telegram bot. Guruh a'zolari ovoz beradi, bot belgilangan vaqtdan so'ng pollni
-yopib, g'olib taomni e'lon qiladi — shu bilan ovqat tanlashga ketadigan vaqt
-qisqaradi.
+Har qanday Telegram guruhiga qo'shib ishlatsa bo'ladigan bot: guruh o'zi
+so'rovnoma turini (tushlik / kechki ovqat) va vaqtini sozlaydi, bot shu vaqtda
+kunlik poll yuboradi, ~30 daqiqadan so'ng yopib g'olib taomni e'lon qiladi.
+Har bir yopilgan poll natijasi (savol, variantlar, ovozlar, g'olib) keyinchalik
+tahlil qilish uchun bazaga yoziladi.
 
-## Qanday ishlaydi
+## Guruhda sozlash
 
-- Har kuni **11:00** (Toshkent vaqti) ishxona guruhiga tushlik bo'yicha poll yuboriladi.
-- Har kuni **11:30** o'sha poll yopiladi va g'olib taom e'lon qilinadi.
-- Har kuni **12:00** oilaviy guruhga kechki ovqat bo'yicha poll yuboriladi.
-- Har kuni **12:30** o'sha poll yopiladi va g'olib taom e'lon qilinadi.
-- Guruh a'zolari `/taklif <taom nomi>` orqali istalgan vaqtda yangi taom qo'shishi
-  mumkin — u keyingi pollarda variant sifatida chiqadi.
-- Oxirgi 3 kun ichida g'olib bo'lgan taomlar keyingi pollarda takrorlanmaydi
-  (bir xillikdan qochish uchun).
-
-Yuqoridagi vaqtlarni `vercel.json` faylidagi `crons` bo'limida o'zgartirishingiz
-mumkin (vaqtlar UTC bo'yicha, Toshkent = UTC+5).
-
-## Buyruqlar
-
-- `/start`, `/help` — yordam matni
-- `/chatid` — shu guruhning chat id'sini ko'rsatadi (sozlash uchun kerak)
+- `/sozlash lunch 11:00` — "tushlikka nima yeymiz" turidagi kunlik so'rovnoma, soat 11:00 da (Toshkent vaqti)
+- `/sozlash dinner 12:00` — "kechqurunga nima tayyorlaymiz" turidagi so'rovnoma
+- `/holat` — joriy sozlamalarni ko'rish
+- `/toxtat` — kunlik so'rovnomalarni to'xtatish
 - `/taklif <taom nomi>` — yangi taom qo'shish, masalan `/taklif lag'mon`
-- `/royxat` — hozirgi taomlar ro'yxatini ko'rsatish
+- `/royxat` — hozirgi taomlar ro'yxati
+- `/chatid` — shu guruhning chat id'si (ixtiyoriy, debug uchun)
+
+Vaqt eng yaqin 15 daqiqaga yaxlitlanadi. Oxirgi 3 kunda g'olib bo'lgan taom
+keyingi pollarda takrorlanmaydi.
+
+## Arxitektura
+
+- **Har bir guruh o'zi mustaqil** — botni istalgan odam istalgan guruhga
+  qo'shib, `/sozlash` bilan yoqishi mumkin. Chat id'larni oldindan sozlash
+  shart emas.
+- **`/api/cron/tick`** — har 15 daqiqada chaqiriladigan yagona endpoint.
+  Har bir ro'yxatdan o'tgan guruh uchun: agar poll ochish vaqti kelgan bo'lsa
+  poll yuboradi, agar ochiq poll 30 daqiqadan oshgan bo'lsa uni yopib natijani
+  e'lon qiladi.
+- **Analitika**: har bir yopilgan poll `nima_ovqat:log:polls` ro'yxatiga
+  (chat id, savol, variantlar, ovozlar, g'olib, vaqt) yoziladi — kelajakda bu
+  ma'lumotni eksport qilib tahlil qilish yoki boshqa tizim (masalan foodtech
+  integratsiya) bilan ishlatish mumkin. Hajm kattalashsa, bu logni to'liq
+  SQL bazaga (masalan Postgres) ko'chirish tavsiya etiladi — Redis bu yerda
+  faqat operatsion holat va oddiy log uchun ishlatilmoqda.
+
+## Muhim: Vercel Cron va tashqi scheduler
+
+Vercel'ning **Hobby (bepul) tarifida** o'z Cron Jobs funksiyasi kuniga bir
+marta ishga tushishga cheklangan, biroq bizga har 15 daqiqada tekshirish
+kerak (chunki har bir guruh o'z vaqtini tanlaydi). Shuning uchun Vercel'ning
+o'z cron funksiyasi o'rniga **tashqi bepul scheduler** ishlatiladi:
+
+1. [cron-job.org](https://cron-job.org) da bepul ro'yxatdan o'ting
+2. Yangi cron job yarating:
+   - URL: `https://<vercel-domeningiz>/api/cron/tick`
+   - Method: `POST`
+   - Header: `Authorization: Bearer <CRON_SECRET>`
+   - Interval: har 15 daqiqada
+3. Saqlang — shu bilan tick avtomatik ishlab turadi.
 
 ## Sozlash bosqichlari
 
 ### 1. Bot yaratish
-Telegramda [@BotFather](https://t.me/BotFather) bilan gaplashib `/newbot` buyrug'i
-orqali bot yarating va tokenni saqlab qo'ying.
+[@BotFather](https://t.me/BotFather) orqali `/newbot` bilan bot yarating,
+tokenni saqlang.
 
-Botni guruhlarga qo'shganda xabarlarni o'qiy olishi uchun BotFather'da
-`/setprivacy` → `Disable` qilib qo'ying (aks holda bot faqat `/` bilan boshlangan
-buyruqlarni ko'radi, bu bizga yetarli, lekin kelajakda kerak bo'lsa moslashuvchan
-bo'ladi).
+### 2. Upstash Redis
+Vercel loyihasida **Storage → Connect Database** orqali mavjud Upstash
+Redis'ni ulang (yoki yangisini yarating) — `UPSTASH_REDIS_REST_URL` va
+`UPSTASH_REDIS_REST_TOKEN` avtomatik qo'shiladi.
 
-### 2. Upstash Redis (bepul)
-[upstash.com](https://upstash.com) saytida ro'yxatdan o'ting, yangi Redis
-database yarating (region: istalgan) va **REST URL** hamda **REST TOKEN**
-qiymatlarini nusxalab oling.
+Barcha kalitlar `nima_ovqat:` prefiksi bilan saqlanadi, shuning uchun bir
+Redis bazasini boshqa loyihalar bilan baham ko'rish xavfsiz.
 
-### 3. Loyihani Vercel'ga deploy qilish
-Bu repo'ni Vercel'ga ulang (Vercel dashboard → Add New Project → GitHub repo
-tanlang). Environment Variables bo'limiga quyidagilarni kiriting
-(`.env.example` faylidagi ro'yxat bo'yicha):
+### 3. Environment Variables
+Vercel **Settings → Environment Variables** bo'limiga qo'shing:
 
 - `BOT_TOKEN`
-- `UPSTASH_REDIS_REST_URL`
-- `UPSTASH_REDIS_REST_TOKEN`
-- `CRON_SECRET` — o'zingiz o'ylab topgan istalgan uzun tasodifiy satr
-- `WEBHOOK_SECRET` — o'zingiz o'ylab topgan istalgan uzun tasodifiy satr
-- `OFFICE_CHAT_ID`, `FAMILY_CHAT_ID` — hozircha bo'sh qoldiring, 4-qadamda to'ldiramiz
+- `CRON_SECRET` — uzun tasodifiy satr
+- `WEBHOOK_SECRET` — yana bir uzun tasodifiy satr
 
-Deploy qiling.
+Qo'shgandan so'ng **Redeploy** qiling.
 
-### 4. Guruh chat id'larini olish
-Botni ishxona guruhiga admin sifatida qo'shing, guruhda `/chatid` deb yozing —
-bot chat id'ni javob qiladi (odatda manfiy son, masalan `-1001234567890`). Xuddi
-shu narsani oilaviy guruhda ham qiling.
-
-Olingan id'larni Vercel'dagi `OFFICE_CHAT_ID` va `FAMILY_CHAT_ID` o'zgaruvchilariga
-qo'ying va qayta deploy qiling (yoki "Redeploy" tugmasini bosing).
-
-### 5. Telegram webhook'ni o'rnatish
-Terminalda (o'z qiymatlaringiz bilan almashtiring):
+### 4. Telegram webhook'ni o'rnatish
 
 ```bash
 curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
@@ -74,11 +81,13 @@ curl "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
   -d "secret_token=<WEBHOOK_SECRET>"
 ```
 
-Muvaffaqiyatli bo'lsa `{"ok":true,"result":true,...}` qaytadi.
+### 5. cron-job.org sozlash
+Yuqoridagi "Muhim: Vercel Cron va tashqi scheduler" bo'limidagi qadamlarni
+bajaring.
 
-### 6. Tayyor!
-Endi bot belgilangan vaqtlarda avtomatik poll yuboradi. Vaqtlarni o'zgartirish
-uchun `vercel.json` dagi `crons` qiymatlarini tahrirlab, qayta deploy qiling.
+### 6. Guruhda sinash
+Botni istalgan Telegram guruhiga admin sifatida qo'shing va guruhda
+`/sozlash lunch 11:00` deb yozing. Shu bilan tayyor.
 
 ## Loyihaning tuzilishi
 
@@ -86,16 +95,15 @@ uchun `vercel.json` dagi `crons` qiymatlarini tahrirlab, qayta deploy qiling.
 api/
   webhook.js          — Telegram yangiliklari (buyruqlar)
   cron/
-    office-poll.js    — ishxonaga poll yuborish
-    office-close.js   — ishxona pollini yopish va g'olibni e'lon qilish
-    family-poll.js    — oilaga poll yuborish
-    family-close.js   — oila pollini yopish va g'olibni e'lon qilish
+    tick.js           — barcha ro'yxatdan o'tgan chatlarni tekshiradi:
+                         poll yuborish / yopish
 lib/
   telegram.js         — Telegram Bot API bilan ishlash
-  store.js            — Upstash Redis orqali ma'lumotlarni saqlash
-  foods.js            — standart taomlar ro'yxati
-  groups.js           — guruhlar konfiguratsiyasi
+  store.js            — Upstash Redis: taomlar, tarix, ochiq poll, analitika logi
+  chats.js            — guruhlarni ro'yxatdan o'tkazish/sozlash
+  foods.js            — standart taomlar ro'yxati va savollar (lunch/dinner)
   poll.js             — poll variantlarini tanlash va g'olibni aniqlash
   send-poll.js        — poll yuborish logikasi
-  close-poll.js        — poll yopish va e'lon qilish logikasi
+  close-poll.js       — poll yopish, e'lon qilish va logga yozish
+  cron-auth.js        — /api/cron/tick uchun Bearer token tekshiruvi
 ```
