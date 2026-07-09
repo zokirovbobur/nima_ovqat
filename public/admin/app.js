@@ -88,12 +88,28 @@ async function renderChatDetail(chatId) {
   back.addEventListener("click", boot);
   app.appendChild(back);
 
-  const [settingsData, foodsData, analyticsData] = await Promise.all([
-    api(`/chats/${chatId}/settings`),
-    api(`/chats/${chatId}/foods`),
-    api(`/chats/${chatId}/analytics`),
-  ]);
+  let settingsData, foodsData, analyticsData;
+  try {
+    [settingsData, foodsData, analyticsData] = await Promise.all([
+      api(`/chats/${chatId}/settings`),
+      api(`/chats/${chatId}/foods`),
+      api(`/chats/${chatId}/analytics`),
+    ]);
+  } catch (err) {
+    console.error(err);
+    app.appendChild(el(`<div class="card error">Xatolik: ${err.message}</div>`));
+    return;
+  }
 
+  try {
+    renderChatDetailBody(chatId, settingsData, foodsData, analyticsData);
+  } catch (err) {
+    console.error(err);
+    app.appendChild(el(`<div class="card error">Render xatoligi: ${err.message}</div>`));
+  }
+}
+
+function renderChatDetailBody(chatId, settingsData, foodsData, analyticsData) {
   const chat = settingsData.chat;
 
   app.appendChild(el(`<h1>${chat.title}</h1>`));
@@ -200,8 +216,12 @@ async function boot() {
   try {
     const me = await api("/me");
     renderDashboard(me);
-  } catch {
-    renderLogin();
+  } catch (err) {
+    if (err.message === "unauthorized") {
+      renderLogin();
+    } else {
+      renderLogin(`Kutilmagan xatolik: ${err.message}`);
+    }
   }
 }
 
