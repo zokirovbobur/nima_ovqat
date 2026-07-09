@@ -109,6 +109,11 @@ async function renderChatDetail(chatId) {
   }
 }
 
+const DEFAULT_QUESTIONS = {
+  lunch: "Bugun tushlikka qayerga chiqamiz / nima yeymiz? 🍽",
+  dinner: "Bugun kechqurunga nima tayyorlaymiz? 🍲",
+};
+
 function renderChatDetailBody(chatId, settingsData, foodsData, analyticsData) {
   const chat = settingsData.chat;
 
@@ -123,6 +128,11 @@ function renderChatDetailBody(chatId, settingsData, foodsData, analyticsData) {
           <option value="dinner" ${chat.type === "dinner" ? "selected" : ""}>Kechki ovqat</option>
         </select>
         <input id="timeInput" value="${chat.timeLabel}" placeholder="11:00" style="width:80px" />
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="questionInput" style="flex:1;min-width:220px" value="${chat.question || DEFAULT_QUESTIONS[chat.type] || ""}" placeholder="Poll savoli" />
+      </div>
+      <div class="row" style="margin-top:10px">
         <button id="saveSettings">Saqlash</button>
         <button class="danger" id="stopChat">To'xtatish</button>
       </div>
@@ -134,7 +144,8 @@ function renderChatDetailBody(chatId, settingsData, foodsData, analyticsData) {
   settingsCard.querySelector("#saveSettings").addEventListener("click", async () => {
     const type = settingsCard.querySelector("#typeSelect").value;
     const time = settingsCard.querySelector("#timeInput").value;
-    await api(`/chats/${chatId}/settings`, { method: "PATCH", body: JSON.stringify({ type, time }) });
+    const question = settingsCard.querySelector("#questionInput").value;
+    await api(`/chats/${chatId}/settings`, { method: "PATCH", body: JSON.stringify({ type, time, question }) });
     renderChatDetail(chatId);
   });
   settingsCard.querySelector("#stopChat").addEventListener("click", async () => {

@@ -23,8 +23,14 @@ tahlil qilish uchun bazaga yoziladi.
 Vaqt eng yaqin 15 daqiqaga yaxlitlanadi. Oxirgi 3 kunda g'olib bo'lgan taom
 keyingi pollarda takrorlanmaydi. Poll'ning oxirgi varianti doim
 **"➕ Boshqa (yozing /taklif orqali)"** bo'ladi — Telegram poll'lari erkin matn
-qabul qila olmaydi, shuning uchun buni tanlagan odamga bot avtomatik
-`/taklif` orqali taom qo'shishni taklif qiladi.
+qabul qila olmaydi, shuning uchun buni tanlagan odamga bot "javob bering"
+(force-reply) rejimida xabar yuboradi: odam shunchaki taom nomini **yozib
+javob** qiladi (reply), `/taklif` buyrug'ini qo'lda yozish shart emas — bot
+avtomatik ravishda uni ro'yxatga qo'shadi.
+
+Poll savolining matni ham sozlanadi — standart holda turi bo'yicha
+("tushlik" / "kechki ovqat") tayyor matn ishlatiladi, lekin admin panel
+orqali har bir guruh uchun alohida matn yozib qo'yish mumkin.
 
 ## Arxitektura
 

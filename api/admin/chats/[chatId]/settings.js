@@ -18,14 +18,15 @@ export default async function handler(req, res) {
   }
 
   if (req.method === "PATCH") {
-    const { type, time } = req.body || {};
+    const { type, time, question } = req.body || {};
     const newType = ["lunch", "dinner"].includes(type) ? type : chat.type;
     const newTime = time ? parseHHMM(time) : chat.time;
     if (newTime === null) {
       res.status(400).json({ error: "invalid_time" });
       return;
     }
-    const updated = await registerChat(chatId, chat.title, newType, newTime);
+    const newQuestion = question === undefined ? undefined : question.trim() || null;
+    const updated = await registerChat(chatId, chat.title, newType, newTime, newQuestion);
     res.status(200).json({ ok: true, chat: { ...updated, timeLabel: formatMinuteOfDay(updated.time) } });
     return;
   }

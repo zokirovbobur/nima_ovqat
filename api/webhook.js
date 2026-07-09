@@ -5,6 +5,8 @@ import { DEFAULT_FOODS } from "../lib/foods.js";
 import { addManager } from "../lib/managers.js";
 import { generateOtp } from "../lib/otp.js";
 
+const FOOD_PROMPT_MARKER = "🍽 Taom nomini shu xabarga javob (reply) qilib yozing:";
+
 const HELP_TEXT = `Salom! Men *Nima ovqat* botiman 🍲 — istalgan guruhga qo'shib ishlatishingiz mumkin.
 
 Sozlash:
@@ -20,6 +22,13 @@ Boshqa buyruqlar:
 /kirish — (shaxsiy chatda) admin panelga kirish uchun bir martalik kod olish
 
 Vaqt eng yaqin 15 daqiqaga yaxlitlanadi. So'rovnoma yuborilgach ~30 daqiqadan so'ng avtomatik yopiladi va g'olib taom e'lon qilinadi.`;
+
+async function submitFood(chatId, food) {
+  await addFood(chatId, food);
+  await pushPending(chatId, food);
+  await incrScore(chatId, food, 1);
+  await sendMessage(chatId, `✅ "${food}" ro'yxatga qo'shildi va keyingi so'rovnomada albatta ko'rinadi.`);
+}
 
 async function handleCommand(message) {
   const chatId = message.chat.id;
@@ -81,10 +90,7 @@ async function handleCommand(message) {
     if (!food) {
       await sendMessage(chatId, "Taom nomini yozing, masalan: /taklif lag'mon");
     } else {
-      await addFood(chatId, food);
-      await pushPending(chatId, food);
-      await incrScore(chatId, food, 1);
-      await sendMessage(chatId, `✅ "${food}" ro'yxatga qo'shildi va keyingi so'rovnomada albatta ko'rinadi.`);
+      await submitFood(chatId, food);
     }
   } else if (text === "/royxat") {
     const chat = await getChat(chatId);
@@ -92,6 +98,14 @@ async function handleCommand(message) {
     const foods = await getFoods(chatId, defaults);
     await sendMessage(chatId, `Taomlar ro'yxati:\n${foods.map((f) => `• ${f}`).join("\n")}`);
   }
+}
+
+// True when this message is a reply to our own "type the food" force-reply
+// prompt, meaning its text should be treated as a food suggestion rather
+// than a normal chat message or command.
+function isFoodPromptReply(message) {
+  const replied = message.reply_to_message;
+  return Boolean(replied?.text?.startsWith(FOOD_PROMPT_MARKER));
 }
 
 async function handlePollAnswer(pollAnswer) {
@@ -106,10 +120,9 @@ async function handlePollAnswer(pollAnswer) {
 
   const voter = pollAnswer.user;
   const mention = voter?.username ? `@${voter.username}` : voter?.first_name || "Foydalanuvchi";
-  await sendMessage(
-    chatId,
-    `${mention}, taom taklif qilmoqchimisiz? "/taklif <taom nomi>" deb yozing — u keyingi so'rovnomada albatta ko'rinadi.`
-  );
+  await sendMessage(chatId, `${FOOD_PROMPT_MARKER} (${mention})`, {
+    reply_markup: { force_reply: true, selective: true },
+  });
 }
 
 export default async function handler(req, res) {
@@ -130,7 +143,11 @@ export default async function handler(req, res) {
 
   try {
     if (update.message?.text) {
-      await handleCommand(update.message);
+      if (isFoodPromptReply(update.message)) {
+        await submitFood(update.message.chat.id, update.message.text.trim());
+      } else {
+        await handleCommand(update.message);
+      }
     } else if (update.poll_answer) {
       await handlePollAnswer(update.poll_answer);
     }
